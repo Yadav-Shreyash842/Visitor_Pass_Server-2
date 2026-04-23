@@ -3,6 +3,9 @@ const Pass = require("../Models/Pass");
 const { v4: uuidv4 } = require("uuid");
 const { sendEmail } = require("../utils/email");
 
+// In-memory OTP store: { phone: { otp, expiresAt } }
+const otpStore = {};
+
 exports.getAllVisitors = async (req,res) => {
     try {
         const visitor = await Visitor.find().sort({createdAt : -1});
@@ -12,19 +15,114 @@ exports.getAllVisitors = async (req,res) => {
     }
 }
 
-exports.createVisitor = async (req , res) => {
-    try{
-     const visitor = await Visitor.create(req.body);
-     res.status(201).json(visitor)
-} 
-catch(error){
-    res.status(500).json({message : error.message ||  "Server Error"})
-}
+// Lookup visitor by phone — used by registration form for returning visitor detection
+exports.lookupByPhone = async (req, res) => {
+    try {
+        const { phone } = req.query;
+        if (!phone) return res.status(400).json({ message: "Phone required" });
+        // find() with sort + limit(1) to get most recent visit by this phone
+        const visitors = await Visitor.find({ phone: phone.trim() }).sort({ createdAt: -1 }).limit(1);
+        const visitor = visitors[0];
+        if (!visitor) return res.json({ found: false });
+        res.json({
+            found: true,
+            visitor: {
+                _id: visitor._id,
+                name: visitor.name,
+                email: visitor.email,
+                phone: visitor.phone,
+                photo: visitor.photo,
+                status: visitor.status,
+                purpose: visitor.purpose,
+                host: visitor.host,
+                createdAt: visitor.createdAt
+            }
+        });
+    } catch (error) {
+        res.status(500).json({ message: error.message || "Server Error" });
+    }
+};
+
+// Send OTP to visitor email for special event verification
+exports.sendOTP = async (req, res) => {
+    try {
+        const { email, phone } = req.body;
+        if (!email) return res.status(400).json({ message: "Email required" });
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        const key = phone || email;
+        otpStore[key] = { otp, expiresAt: Date.now() + 10 * 60 * 1000 }; // 10 min
+        await sendEmail({
+            to: email,
+            subject: "🔐 Your Visitor OTP - Special Event Access",
+            html: `
+                <div style="font-family:Arial,sans-serif;max-width:500px;margin:0 auto;">
+                    <div style="background:linear-gradient(135deg,#667eea,#764ba2);padding:30px;text-align:center;border-radius:10px 10px 0 0;">
+                        <h2 style="color:white;margin:0;">🎫 Special Event OTP</h2>
+                    </div>
+                    <div style="background:#f9fafb;padding:30px;border-radius:0 0 10px 10px;">
+                        <p>Your one-time password for special event access:</p>
+                        <div style="background:white;border:2px dashed #667eea;border-radius:8px;padding:20px;text-align:center;margin:20px 0;">
+                            <span style="font-size:36px;font-weight:bold;letter-spacing:8px;color:#667eea;">${otp}</span>
+                        </div>
+                        <p style="color:#666;font-size:13px;">This OTP expires in 10 minutes. Do not share it with anyone.</p>
+                    </div>
+                </div>
+            `
+        });
+        res.json({ message: "OTP sent to email" });
+    } catch (error) {
+        res.status(500).json({ message: error.message || "Server Error" });
+    }
+};
+
+// Verify OTP
+exports.verifyOTP = async (req, res) => {
+    try {
+        const { key, otp } = req.body;
+        const record = otpStore[key];
+        if (!record) return res.status(400).json({ valid: false, message: "OTP not found or expired" });
+        if (Date.now() > record.expiresAt) {
+            delete otpStore[key];
+            return res.status(400).json({ valid: false, message: "OTP expired" });
+        }
+        if (record.otp !== otp) return res.status(400).json({ valid: false, message: "Invalid OTP" });
+        delete otpStore[key];
+        res.json({ valid: true, message: "OTP verified" });
+    } catch (error) {
+        res.status(500).json({ message: error.message || "Server Error" });
+    }
+};
+
+exports.createVisitor = async (req, res) => {
+    try {
+        const data = { ...req.body };
+        // If called by an authenticated user (watchman/admin/security), record who created it
+        if (req.user) {
+            data.createdBy = req.user.id;
+            data.createdByRole = req.user.role;
+        } else {
+            data.createdByRole = "self";
+        }
+        const visitor = await Visitor.create(data);
+        res.status(201).json(visitor);
+    } catch (error) {
+        res.status(500).json({ message: error.message || "Server Error" });
+    }
+};
+
+// Watchman — get only visitors they created
+exports.getWatchmanVisitors = async (req, res) => {
+    try {
+        const visitors = await Visitor.find({ createdBy: req.user.id }).sort({ createdAt: -1 });
+        res.json(visitors);
+    } catch (error) {
+        res.status(500).json({ message: error.message || "Server Error" });
+    }
 };
 
 exports.getVisitors = async (req , res) => {
     try{
-        const visitor = await Visitor.find();
+        const visitor = await Visitor.find().sort({createdAt: -1});
         res.json(visitor)
     } catch(error){
         res.status(500).json({message : error.message ||  "Server Error"})

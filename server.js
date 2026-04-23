@@ -8,6 +8,7 @@ const authRoutes = require("./routes/authRoutes");
 const visitorRoutes = require ("./routes/visitorRoutes");
 const passRoutes = require("./routes/passRoutes");
 const checkRoutes = require("./routes/checkRoutes");
+const eventRoutes = require("./routes/eventRoutes");
 
 const app = express()
 app.use(cors())
@@ -23,6 +24,7 @@ app.use("/api/auth", authRoutes)
 app.use("/api/visitors", visitorRoutes)
 app.use("/api/pass", passRoutes)
 app.use("/api/checklog", checkRoutes)
+app.use("/api/events", eventRoutes)
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

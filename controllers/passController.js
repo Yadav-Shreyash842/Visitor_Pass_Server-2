@@ -59,11 +59,14 @@ exports.verifyPass = async (req, res) => {
     const pass = await Pass.findOne({ passCode: req.params.passCode })
       .populate("visitor", "name email phone photo");
 
-    if (!pass) return res.status(404).json({ message: "Pass valid nahi hai" });
+    if (!pass) return res.status(404).json({ message: "Pass not found" });
 
     const now = new Date();
     if (now > new Date(pass.validTo)) {
-      return res.status(400).json({ message: "Pass expire ho gaya hai" });
+      return res.status(400).json({ message: "Pass has expired" });
+    }
+    if (now < new Date(pass.validFrom)) {
+      return res.status(400).json({ message: "Pass is not yet valid" });
     }
 
     res.json({ valid: true, pass });

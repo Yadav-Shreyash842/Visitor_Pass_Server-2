@@ -33,7 +33,17 @@ const visitorSchema = new mongoose.Schema({
         default: ""
     },
     phone: {
-        type: String
+        type: String,
+        index: true   // index for fast phone lookup
+    },
+    createdBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+    },
+    createdByRole: {
+        type: String,
+        enum: ["admin", "security", "employee", "visitor", "watchman", "self"],
+        default: "self"
     }
 }, {timestamps : true});
 
